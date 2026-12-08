@@ -136,15 +136,6 @@ async def fetch(coord: "PolishTransportCoordinator") -> dict:
                 is_realtime = True
                 break
 
-        # A bus waiting at the first stop often reports a large negative delay
-        # until it leaves the terminus. Show the scheduled time instead.
-        try:
-            stop_sequence = int(st.get("stop_sequence") or 0)
-        except (TypeError, ValueError):
-            stop_sequence = 0
-        if is_realtime and delay_sec < 0 and stop_sequence <= 1:
-            delay_sec = 0
-
         estimated_dt = dep_dt + timedelta(seconds=delay_sec)
         # Check the estimated time: a late vehicle is still to come after its scheduled time.
         if estimated_dt < now - timedelta(minutes=1):

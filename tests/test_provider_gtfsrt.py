@@ -93,10 +93,11 @@ CALENDAR_HEADER = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,
 
 
 def _trip_update_feed(*updates):
-    """FeedMessage with one trip update per dict, each with one StopTimeUpdate at an absolute time.
+    """FeedMessage with one trip update per dict, each with one StopTimeUpdate.
 
-    Keys: trip_id, when, and optionally stop_sequence, stop_id, delay, start_date.
-    api6-open feeds send stop_sequence + time; mkuran's WKD feed sends stop_id + time.
+    Keys: trip_id, and optionally when, stop_sequence, stop_id, delay, start_date.
+    api6-open feeds send stop_sequence + time; mkuran's WKD feed sends stop_id + time;
+    ZTM Poznań sends stop_sequence + delay.
     """
     from google.transit import gtfs_realtime_pb2
 
@@ -114,7 +115,8 @@ def _trip_update_feed(*updates):
         if update.get("stop_id"):
             stu.stop_id = update["stop_id"]
         for event in (stu.arrival, stu.departure):
-            event.time = int(update["when"].timestamp())
+            if update.get("when"):
+                event.time = int(update["when"].timestamp())
             if update.get("delay") is not None:
                 event.delay = update["delay"]
     return feed
@@ -347,7 +349,7 @@ class TestGetRtDelays:
         mock_stu = MagicMock()
         mock_stu.stop_id = "S1"
         mock_stu.stop_sequence = 3
-        mock_stu.HasField = lambda f: f == "departure"
+        mock_stu.HasField = lambda f: f in ("departure", "stop_sequence")
         mock_stu.departure.delay = 120
 
         mock_vehicle = MagicMock()
@@ -501,6 +503,45 @@ class TestGetRtDelays:
         assert _parse_rt_feed(
             _trip_update_feed(tomorrow), entries, "S1", day_start
         ) == {}
+
+    @pytest.mark.parametrize("first", [0, 1])
+    def test_negative_delay_at_first_stop_does_not_carry_over(self, first):
+        """A vehicle waiting at its terminus reports a negative delay (ZTM Poznań, seq 0).
+
+        It leaves on schedule or later, so this stop further down the route stays on time.
+        """
+        feed = _trip_update_feed({"trip_id": "T1", "stop_sequence": first, "delay": -600})
+        entries = {"T1": _entry([(first, 50400), (10, 51000)])}
+
+        result = _parse_rt_feed(feed, entries, "S1")
+
+        assert result["T1"] == (0, "3:689")
+        assert result[f"T1_seq{first}"] == (0, "3:689")
+
+    def test_positive_delay_at_first_stop_still_applies(self):
+        """A late departure from the terminus carries over to later stops."""
+        feed = _trip_update_feed({"trip_id": "T1", "stop_sequence": 0, "delay": 120})
+        entries = {"T1": _entry([(0, 50400), (10, 51000)])}
+
+        assert _parse_rt_feed(feed, entries, "S1")["T1"] == (120, "3:689")
+
+    def test_negative_delay_at_later_stop_still_applies(self):
+        """A vehicle running early after it left the terminus keeps its negative delay."""
+        feed = _trip_update_feed({"trip_id": "T1", "stop_sequence": 5, "delay": -90})
+        entries = {"T1": _entry([(0, 50400), (5, 50700), (10, 51000)])}
+
+        assert _parse_rt_feed(feed, entries, "S1")["T1"] == (-90, "3:689")
+
+    def test_absolute_time_early_at_later_stop_still_applies(self):
+        """A time-only feed running early at a later stop keeps its negative delay."""
+        day_start = datetime(2026, 11, 9, tzinfo=timezone.utc)
+        feed = _trip_update_feed(
+            {"trip_id": "T1", "stop_sequence": 20, "when": day_start + timedelta(hours=14, minutes=4)}
+        )
+
+        result = _parse_rt_feed(feed, {"T1": _entry([(1, 49800), (20, 50700)])}, "S1", day_start)
+
+        assert result["T1"] == (-60, "3:689")
 
 
 @pytest.mark.gtfsrt
@@ -888,7 +929,12 @@ class TestFetchDeduplication:
         session = AsyncMock()
         coord._get_session = AsyncMock(return_value=session)
 
-        with patch("mzkzg_transport.provider_gtfsrt._get_rt_delays", new_callable=AsyncMock, return_value={"T1_S1": (-1020, "1480")}):
+        feed = _trip_update_feed({"trip_id": "T1", "stop_id": "S1", "delay": -1020})
+
+        async def fake_rt(session, url, trip_entries=None, stop_id=None, day_start=None):
+            return _parse_rt_feed(feed, trip_entries, stop_id, day_start)
+
+        with patch("mzkzg_transport.provider_gtfsrt._get_rt_delays", side_effect=fake_rt):
             with patch("mzkzg_transport.provider_gtfsrt._download_zip", new_callable=AsyncMock, return_value=data):
                 with patch("mzkzg_transport.provider_gtfsrt.dt_util") as mock_dt:
                     fake_now = datetime(date.today().year, date.today().month, date.today().day, 19, 0, 0, tzinfo=timezone(timedelta(hours=2)))
