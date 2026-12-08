@@ -475,6 +475,20 @@ def _scheduled_seconds(stu, entry, stop_id):
     return None
 
 
+def _at_first_stop(stu, entry, stop_id):
+    """True when a StopTimeUpdate is for its trip's first stop."""
+    times = entry.get("trip_times") if entry else None
+    if not times:
+        return False
+    if stu.HasField("stop_sequence"):
+        seq = stu.stop_sequence
+    elif stu.stop_id and stu.stop_id == stop_id:
+        seq = int(entry["stop_sequence"])
+    else:
+        return False
+    return seq <= times[0]
+
+
 def _stop_time_delay(stu, entry, stop_id, day_start):
     """Return the delay of a StopTimeUpdate in seconds, or None when it is unknown."""
     events = []
@@ -532,9 +546,13 @@ def _parse_rt_feed(feed, trip_entries=None, stop_id=None, day_start=None) -> dic
             delay = _stop_time_delay(stu, entry, stop_id, day_start)
             if delay is None:
                 continue
+            # A vehicle waiting at its terminus reports a negative delay until it
+            # leaves. It does not leave early, so later stops keep their schedule.
+            if delay < 0 and _at_first_stop(stu, entry, stop_id):
+                delay = 0
             if stu.stop_id:
                 delays[f"{trip_id}_{stu.stop_id}"] = (delay, vehicle_label)
-            if stu.stop_sequence:
+            if stu.HasField("stop_sequence"):
                 delays[f"{trip_id}_seq{stu.stop_sequence}"] = (delay, vehicle_label)
             delays[trip_id] = (delay, vehicle_label)
     return delays
