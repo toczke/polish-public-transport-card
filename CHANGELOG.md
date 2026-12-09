@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Fixed
+- **ZTM Poznań showing only tomorrow's departures** - ZTM publishes a new timetable
+  through its "latest" GTFS URL days before it starts (on 2026-12-09 it covered only
+  2026-12-10..20), so every trip for today was filtered out. The provider now picks
+  the archive in force today from ZTM's dated GTFS index and falls back to the
+  previous URL if the index is unavailable.
 - **GTFS-RT stop IDs with a new random suffix** - zbiorkom feeds (MPK Wrocław on
   2026-11-19) appended a random 5-character suffix to existing stop slugs
   (`smolec-chlopska-glowna80370002` -> `smolec-chlopska-glowna80370002-vlm9v`) and

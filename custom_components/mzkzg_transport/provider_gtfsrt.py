@@ -19,6 +19,7 @@ from .gtfsrt_cities import GTFSRT_CITIES
 from .gtfsrt_alerts import alerts_for_stop, async_get_alerts, derive_alerts_url
 from .gtfsrt_parser import _parse_gtfs_zip, _parse_stop_times_for, _parse_stop_times_from_raw, _parse_gtfsrt_positions, _parse_rt_feed, _get_tomorrow_departures, _release_gtfs_raw, resolve_stop_id
 from .gtfsrt_gzm import _get_gzm_gtfs_url
+from .gtfsrt_index import _get_indexed_gtfs_url
 
 
 def _configured_stop_ids(coord) -> list[str]:
@@ -321,6 +322,8 @@ async def _get_gtfs_data_locked(coord, session, city_cfg, now):
 
     try:
         gtfs_url = city_cfg.get("gtfs_url")
+        if city_cfg.get("gtfs_index_url"):
+            gtfs_url = await _get_indexed_gtfs_url(session, city_cfg["gtfs_index_url"], now.date()) or gtfs_url
         if not gtfs_url and city_cfg.get("gtfs_package_id"):
             gtfs_url = await _get_gzm_gtfs_url(session, city_cfg["gtfs_package_id"], now.date())
             if not gtfs_url:
