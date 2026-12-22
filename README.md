@@ -384,9 +384,9 @@ Legend: **RT** realtime departures · **GPS** live vehicle positions/map · **Al
 
 | Source | Used by |
 |---|---|
-| Official city APIs / GTFS-RT | Gdańsk, Gdynia, Łódź, Poznań, GZM, Szczecin, Warszawa, Ełk, WKD, Kraków |
-| `api.zbiorkom.live` api6-open | Lublin, Kielce, Radom, Częstochowa, Elbląg, Gorzów, Suwałki, Przemyśl, Rybnik, Kutno, Legnica, Białystok, Olsztyn, Opole, Rzeszów, Toruń, Wrocław, Mielec, Oświęcim, Radomsko, Leszno, Świnoujście, Wałbrzych, Tarnów, Starachowice, Siedlce, Płock, Piła, Krosno, Koszalin, Konin, Kalisz |
-| `mkuran.pl` | Warszawa, Ełk, WKD, Bydgoszcz |
+| Official city APIs / GTFS-RT | Gdańsk, Gdynia, Łódź, Poznań, GZM, Szczecin, Ełk, WKD, Kraków |
+| `api.zbiorkom.live` api6-open | Warszawa, Lublin, Kielce, Radom, Częstochowa, Elbląg, Gorzów, Suwałki, Przemyśl, Rybnik, Kutno, Legnica, Białystok, Olsztyn, Opole, Rzeszów, Toruń, Wrocław, Mielec, Oświęcim, Radomsko, Leszno, Świnoujście, Wałbrzych, Tarnów, Starachowice, Siedlce, Płock, Piła, Krosno, Koszalin, Konin, Kalisz |
+| `mkuran.pl` | Warszawa (alerts), Ełk, WKD, Bydgoszcz |
 | `kiedyPrzyjedzie.pl` | 12 regional carriers |
 | Time4BUS | Bytów, Tczew |
 | PLK OpenData | PKP / SKM / PolRegio / IC |
@@ -408,7 +408,7 @@ Alerts are fetched from the best source each provider exposes:
   (line and stop-name matching). The ticker is needed because the RSS feed can
   lag behind fresh emergency messages.
 - **api6-open cities** — GTFS-RT `serviceAlerts` (e.g. Lublin, Poznań, GZM, Kraków, Wrocław, Białystok and the other api6 feeds),
-- **Warszawa** — `mkuran.pl/gtfs/warsaw/alerts.pb`,
+- **Warszawa** — `mkuran.pl/gtfs/warsaw/alerts.pb` (departures and GPS come from api6-open),
 - **Szczecin** — `gtfs-rt-alerts.pb`,
 - **Łódź** — official `alerts.bin`.
 
