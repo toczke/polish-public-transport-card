@@ -94,10 +94,12 @@ GTFSRT_CITIES = {
         "label": "ZDiTM Szczecin",
     },
     "gtfsrt_warszawa": {
-        "gtfs_url": "https://mkuran.pl/gtfs/warsaw.zip",
-        "rt_url": "https://mkuran.pl/gtfs/warsaw/vehicles.pb",
+        "gtfs_url": "https://api.zbiorkom.live/api6-open/warsaw/gtfs/default",
+        "rt_url": "https://api.zbiorkom.live/api6-open/warsaw/gtfsRealtime/default/tripUpdates",
+        # api6 serviceAlerts for Warsaw carry fewer messages than mkuran's feed.
         "alerts_url": "https://mkuran.pl/gtfs/warsaw/alerts.pb",
-        "positions_url": "https://mkuran.pl/gtfs/warsaw/positions.json",
+        "positions_url": "https://api.zbiorkom.live/api6-open/warsaw/gtfsRealtime/default/vehiclePositions",
+        "positions_format": "gtfsrt_protobuf",
         "label": "ZTM Warszawa",
     },
     "gtfsrt_elk": {
