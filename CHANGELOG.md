@@ -8,6 +8,13 @@
   (`smolec-chlopska-glowna80370002` -> `smolec-chlopska-glowna80370002-vlm9v`) and
   changed the stop-name format, so configured stops found no departures. The stop
   resolver now matches by slug prefix and by the embedded numeric stop code.
+- **GTFS-RT terminus delays (Poznań)** - a vehicle still waiting at its first stop
+  reports a negative delay until it departs (ZTM Poznań: `stop_sequence` 0, e.g.
+  `-763` s). That delay was applied to every later stop of the trip, so the next
+  departures of all lines bunched up around "now". A negative delay at a trip's
+  first stop is now treated as on time; late departures from the terminus and early
+  running at later stops are unchanged. Updates at `stop_sequence` 0 are also
+  matched by sequence.
 - Migration no longer calls the deprecated `device_registry.async_get_device`
   (removed in Home Assistant 2027.8); it uses the per-entry lookup when available.
 
