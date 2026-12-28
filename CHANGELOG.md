@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.0.6] - 2026-12-28
+
+### Changed
+- Automated release of changes merged since v2.0.5.
+
 ## [Unreleased]
 
 ### Changed
