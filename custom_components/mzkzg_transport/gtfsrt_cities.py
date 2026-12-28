@@ -4,6 +4,7 @@
 GTFSRT_CITIES = {
     "gtfsrt_poznan": {
         "gtfs_url": "https://www.ztm.poznan.pl/pl/dla-deweloperow/getGTFSFile",
+        "gtfs_index_url": "https://www.ztm.poznan.pl/otwarte-dane/gtfsfiles/",
         "rt_url": "https://www.ztm.poznan.pl/pl/dla-deweloperow/getGtfsRtFile?file=trip_updates.pb",
         "vehicles_url": "https://www.ztm.poznan.pl/pl/dla-deweloperow/getGtfsRtFile?file=vehicle_dictionary.csv",
         "positions_url": "https://www.ztm.poznan.pl/pl/dla-deweloperow/getGtfsRtFile?file=vehicle_positions.pb",
