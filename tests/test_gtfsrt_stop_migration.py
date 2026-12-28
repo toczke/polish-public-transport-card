@@ -90,3 +90,34 @@ def test_shared_suffix_does_not_mix_platforms():
 
 def test_unknown_slug_code_is_not_guessed():
     assert resolve_stop_id(WROCLAW_STOPS, "smolec-chlopska-glowna80379999", "Nieznany") is None
+
+
+# Warszawa (mkuran -> zbiorkom api6): ZTM ids are a 4-digit stop group plus a
+# 2-digit post, and posts 10+ share their last digit with posts 01-09.
+WARSZAWA_STOPS = {
+    "batalionow-chlopskich01-w164n": {"name": "Batalionów Chłopskich 01"},
+    "batalionow-chlopskich02-w1feb": {"name": "Batalionów Chłopskich 02"},
+    "pl-hallera01-0yv2t": {"name": "Pl. Hallera 01"},
+    "pl-hallera11-0yv38": {"name": "Pl. Hallera 11"},
+    "rondo-starzynskiego10-0sb03": {"name": "Rondo Starzyńskiego 10"},
+}
+
+
+def test_warszawa_ztm_id_resolves_two_digit_post():
+    assert resolve_stop_id(WARSZAWA_STOPS, "504802", "Batalionów Chłopskich") == (
+        "batalionow-chlopskich02-w1feb"
+    )
+    assert resolve_stop_id(WARSZAWA_STOPS, "100511", "Pl. Hallera") == "pl-hallera11-0yv38"
+    assert resolve_stop_id(WARSZAWA_STOPS, "100501", "Pl. Hallera") == "pl-hallera01-0yv2t"
+    assert resolve_stop_id(WARSZAWA_STOPS, "100610", "Rondo Starzyńskiego") == (
+        "rondo-starzynskiego10-0sb03"
+    )
+
+
+def test_warszawa_missing_post_is_not_guessed():
+    # Post 11 is gone; post 01 shares its last digit but is another stop.
+    stops = {
+        "pl-hallera01-0yv2t": {"name": "Pl. Hallera 01"},
+        "pl-hallera02-0yv2u": {"name": "Pl. Hallera 02"},
+    }
+    assert resolve_stop_id(stops, "100511", "Pl. Hallera") is None

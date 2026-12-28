@@ -60,3 +60,12 @@ def test_every_kiedyprzyjedzie_provider_is_selectable_and_styled():
     assert PROVIDER_OPTIONS[PROVIDER_CZERNICA] == "Gmina Czernica"
     assert PROVIDER_LABELS[PROVIDER_CZERNICA] == "Gmina Czernica"
     assert PROVIDER_COLORS[PROVIDER_CZERNICA] == "#1e3a8a"
+
+
+def test_warszawa_uses_api6_trip_updates_and_mkuran_alerts():
+    from mzkzg_transport.gtfsrt_alerts import derive_alerts_url
+
+    cfg = GTFSRT_CITIES["gtfsrt_warszawa"]
+    assert cfg["rt_url"].endswith("/api6-open/warsaw/gtfsRealtime/default/tripUpdates")
+    assert cfg["positions_format"] == "gtfsrt_protobuf"
+    assert derive_alerts_url(cfg) == "https://mkuran.pl/gtfs/warsaw/alerts.pb"

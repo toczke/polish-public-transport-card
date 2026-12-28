@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+### Changed
+- **ZTM Warszawa moved to zbiorkom.live api6-open** - mkuran's Warsaw feed only
+  publishes vehicle positions, so Warszawa had no delays. The provider now uses
+  the api6-open GTFS, `tripUpdates` and `vehiclePositions` like the other api6
+  cities; service alerts stay on mkuran, which publishes more of them. Existing
+  stops keep their entities: six-digit ZTM ids are resolved to the new slugs by
+  their two-digit post (`504802` -> `batalionow-chlopskich02-w1feb`; `100511` is
+  "Pl. Hallera 11", not "01"), and a post missing from the feed is not guessed.
+  Stops with a custom name and metro platforms (`7013M:P1`) may need to be added
+  again. The api6 Warsaw feed has no SKM rail lines (S1-S40); stops served only
+  by them show no departures. It also has no `wheelchair_accessible` column, so
+  Warszawa departures show no wheelchair icon and `only_low_floor` hides them.
+
 ### Fixed
 - **ZTM Poznań showing only tomorrow's departures** - ZTM publishes a new timetable
   through its "latest" GTFS URL days before it starts (on 2026-12-09 it covered only

@@ -111,8 +111,10 @@ def resolve_stop_id(stops: dict, old_id: str, old_name: str) -> str | None:
 
     wanted = _platform_suffix(old_name)
     if not wanted:
-        match = re.search(r"(\d)$", old_id)
-        wanted = match.group(1) if match else None
+        # ZTM Warszawa ids are a 4-digit stop group plus a 2-digit post
+        # (for example "100511" is "Pl. Hallera 11").
+        match = re.fullmatch(r"\d{4}(\d{2})", old_id) or re.search(r"(\d)$", old_id)
+        wanted = (match.group(1).lstrip("0") or "0") if match else None
     if wanted:
         for stop_id, info in candidates:
             if _platform_suffix(info.get("name", "")) == wanted:
