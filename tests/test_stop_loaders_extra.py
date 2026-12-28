@@ -17,7 +17,7 @@ from mzkzg_transport.config_flow_stops import (
     _load_time4bus_stops,
     _load_zkm_stops,
 )
-from mzkzg_transport.const import PROVIDER_LODZ, PROVIDER_TCZEW
+from mzkzg_transport.const import LODZ_GTFS_URL, PROVIDER_LODZ, PROVIDER_TCZEW
 
 
 class FakeResponse:
@@ -351,15 +351,37 @@ async def test_load_gtfsrt_stops_gzm_dynamic_url(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_load_stops_lodz_uses_stop_code(monkeypatch):
+async def test_load_gtfs_stops_can_label_with_stop_code(monkeypatch):
+    raw = _zip_bytes(
+        "stop_id,stop_code,stop_name\n"
+        "1,0001,Alpha\n"
+        "2,0081,Beta\n"
+    )
+    _install(monkeypatch, [FakeResponse(raw=raw)])
+
+    stops = await _load_gtfs_stops(
+        SimpleNamespace(hass=SimpleNamespace()),
+        "https://example.test/gtfs.zip",
+        id_column="stop_id",
+        label_column="stop_code",
+    )
+
+    assert stops == [
+        {"id": "1", "name": "Alpha (0001)"},
+        {"id": "2", "name": "Beta (0081)"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_load_stops_lodz_uses_internal_stop_id(monkeypatch):
     calls = []
 
-    async def fake_gtfs(self, url, id_column="stop_id"):
-        calls.append((url, id_column))
+    async def fake_gtfs(self, url, id_column="stop_id", label_column=None):
+        calls.append((url, id_column, label_column))
         return []
 
     monkeypatch.setattr(config_flow_stops, "_load_gtfs_stops", fake_gtfs)
 
     await _load_stops(SimpleNamespace(hass=SimpleNamespace()), PROVIDER_LODZ)
 
-    assert calls == [("https://cdn.zbiorkom.live/gtfs/lodz.zip", "stop_code")]
+    assert calls == [(LODZ_GTFS_URL, "stop_id", "stop_code")]

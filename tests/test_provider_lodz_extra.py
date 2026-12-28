@@ -1,21 +1,50 @@
 """Additional unit coverage for MPK Łódź helpers."""
 
+import io
+import zipfile
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from google.transit import gtfs_realtime_pb2
 
 from mzkzg_transport import provider_lodz
+from mzkzg_transport.const import DOMAIN, PROVIDER_LODZ
 from mzkzg_transport.provider_lodz import (
     _deduplicate_prefer_rt,
     _enrich_lodz_vehicle_positions,
     _fetch_delays,
     _fetch_stop_board,
     _get_gtfs_stop_departures,
+    _load_gtfs,
+    _resolve_stop_id,
 )
 
 NOW = datetime(2026, 11, 9, 12, 0, 0)
+
+
+def _coord(stop_id):
+    async def run_job(func, *args):
+        return func(*args)
+
+    hass = SimpleNamespace(data={DOMAIN: {}}, async_add_executor_job=run_job)
+    return SimpleNamespace(
+        hass=hass,
+        stop_id=stop_id,
+        stop_name="",
+        provider=PROVIDER_LODZ,
+        data=None,
+        _options={},
+        _get_session=AsyncMock(),
+    )
+
+
+def _stops_zip(rows: str) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("stops.txt", "stop_id,stop_code,stop_name\n" + rows)
+    return buffer.getvalue()
 
 
 class FakeResponse:
@@ -168,3 +197,82 @@ async def test_enrich_lodz_vehicle_positions_skips_without_codes():
     await _enrich_lodz_vehicle_positions(session, departures)
 
     assert session.calls == []
+
+
+def test_resolve_stop_id_maps_stop_codes_and_keeps_internal_ids():
+    gtfs_data = {
+        "stop_ids": {"1", "2", "205", "295", "524", "678"},
+        "stop_codes": {
+            "0001": "1",
+            "0081": "2",
+            "0205": "295",
+            "0524": "678",
+        },
+        "stop_names": {"2": "Brzeźna-Piotrowska"},
+    }
+
+    # The old picker stored GTFS stop_code ("0081"), but the board API expects
+    # the internal stop_id (2). busStopId=0081 would silently query stop 81.
+    assert _resolve_stop_id(gtfs_data, "0081") == ("2", "Brzeźna-Piotrowska")
+    # Internal ids stay untouched, even when another stop's code ends in them.
+    assert _resolve_stop_id(gtfs_data, "2") == ("2", "Brzeźna-Piotrowska")
+    assert _resolve_stop_id(gtfs_data, "524") == ("524", None)
+    assert _resolve_stop_id(gtfs_data, "0524") == ("678", None)
+    assert _resolve_stop_id(gtfs_data, "9999") == ("9999", None)
+    assert _resolve_stop_id(None, "0081") == ("0081", None)
+    assert _resolve_stop_id({}, "0081") == ("0081", None)
+
+
+@pytest.mark.asyncio
+async def test_load_gtfs_maps_stop_codes_to_internal_ids(monkeypatch):
+    data = _stops_zip(
+        "2,0081,Brzeźna-Piotrowska\n"
+        "1,0001,Abramowskiego-Sienkiewicza\n"
+        "678,0524,Olechowska\n"
+        "3,0081,Ambiguous\n"
+    )
+    monkeypatch.setattr(provider_lodz, "_get_gtfs_zip", AsyncMock(return_value=data))
+    coord = _coord("2")
+
+    result = await _load_gtfs(coord)
+
+    assert result["stop_ids"] == {"1", "2", "3", "678"}
+    assert result["stop_names"]["2"] == "Brzeźna-Piotrowska"
+    assert result["stop_codes"] == {"0001": "1", "0524": "678"}
+    assert result["stop_mapping"]["0081"] == ["2", "3"]
+    assert result["stop_mapping"]["2"] == ["2"]
+
+
+@pytest.mark.asyncio
+async def test_fetch_resolves_legacy_stop_code_to_internal_id(monkeypatch):
+    coord = _coord("0081:3")
+    gtfs_data = {
+        "stop_mapping": {"0081": ["2"], "2": ["2"]},
+        "stop_codes": {"0081": "2"},
+        "stop_ids": {"2"},
+        "stop_names": {"2": "Brzeźna-Piotrowska"},
+        "gtfs": {"stops": {}, "routes": {}, "trips": {}, "stop_times": {"2": []}},
+    }
+    monkeypatch.setattr(provider_lodz, "_load_gtfs", AsyncMock(return_value=gtfs_data))
+    board = AsyncMock(
+        return_value=(
+            '<Timetable><Stop name="Brzeźna-Piotrowska" id="2"/>'
+            '<Day><R nr="52" dir="KOMORNIKI" vt="A">'
+            '<S tm="5 min" veh="T" nb="2176"/></R></Day></Timetable>',
+            "Brzeźna-Piotrowska",
+        )
+    )
+    monkeypatch.setattr(provider_lodz, "_fetch_stop_board", board)
+    monkeypatch.setattr(
+        provider_lodz, "_fetch_delays", AsyncMock(return_value={("52", "2"): 0})
+    )
+    monkeypatch.setattr(provider_lodz, "_enrich_lodz_vehicle_positions", AsyncMock())
+    monkeypatch.setattr(provider_lodz, "async_get_alerts", AsyncMock(return_value=[]))
+
+    result = await provider_lodz.fetch(coord)
+
+    assert board.await_args.args[1:] == ("2", "3")
+    assert result["stop_id"] == "0081:3"
+    assert result["stop_name"] == "Brzeźna-Piotrowska"
+    assert result["departures"][0]["route"] == "52"
+    assert result["departures"][0]["realtime"] is True

@@ -142,6 +142,7 @@ The stop form and the hub settings include a **100% offline** toggle. Once a sto
 - Enable the toggle only after that first refresh; the form refuses to enable offline mode when no snapshot exists yet.
 - Offline departures are shifted to today, marked `realtime: false`, and expose `offline: true` plus `offline_saved_at` on the sensor.
 - If the saved schedule is missing, the sensor stays at `brak` with `offline_missing: true` instead of failing the integration.
+- GTFS archives for GTFS-RT cities, Łódź and ZTM Gdańsk are also kept in the configuration directory, so their static timetables remain available when the source is offline.
 
 ### Changed stop IDs
 

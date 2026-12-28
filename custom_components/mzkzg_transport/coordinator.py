@@ -26,6 +26,7 @@ from .const import (
     PROVIDER_LODZ,
     PROVIDER_MZK,
     PROVIDER_PLK,
+    PROVIDER_ZKM,
     PROVIDER_ZTM,
     STOP_ID_PATTERN,
     TIME4BUS_PROVIDERS,
@@ -257,9 +258,11 @@ class PolishTransportCoordinator(DataUpdateCoordinator):
             elif self.provider in KIEDYPRZYJEDZIE_PROVIDERS:
                 from . import provider_kiedyprzyjedzie
                 data = await provider_kiedyprzyjedzie.fetch(self)
-            else:
+            elif self.provider == PROVIDER_ZKM:
                 from . import provider_zkm
                 data = await provider_zkm.fetch(self)
+            else:
+                raise ValueError(f"Unsupported provider: {self.provider}")
             data["departures"] = self._deduplicate_prefer_rt(data.get("departures", []))
             await self._async_save_offline_snapshot(data, now)
 

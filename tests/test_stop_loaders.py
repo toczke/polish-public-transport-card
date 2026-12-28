@@ -13,6 +13,7 @@ from mzkzg_transport.config_flow_stops import (
 )
 from mzkzg_transport.const import (
     KIEDYPRZYJEDZIE_BASE_URLS,
+    LODZ_GTFS_URL,
     PROVIDER_KRAKOW,
     PROVIDER_LODZ,
     PROVIDER_MZK,
@@ -161,7 +162,7 @@ async def test_load_stops_dispatches_provider_specific_loaders(monkeypatch):
     monkeypatch.setattr(config_flow_stops, "_load_kiedyprzyjedzie_stops", fake_loader)
     monkeypatch.setattr(config_flow_stops, "_load_gtfsrt_stops", fake_loader)
 
-    async def fake_gtfs_loader(self, url, id_column="stop_id"):
+    async def fake_gtfs_loader(self, url, id_column="stop_id", label_column=None):
         called.append((self, url))
         return []
 
@@ -178,7 +179,7 @@ async def test_load_stops_dispatches_provider_specific_loaders(monkeypatch):
 
     assert (ctx, time4bus) in called
     assert (ctx, kiedy) in called
-    assert (ctx, "https://cdn.zbiorkom.live/gtfs/lodz.zip") in called
+    assert (ctx, LODZ_GTFS_URL) in called
 
 
 @pytest.mark.asyncio

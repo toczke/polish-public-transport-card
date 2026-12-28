@@ -1,5 +1,7 @@
 """Tests for ZTM Gdańsk provider — dedup and GPS position enrichment."""
 
+import io
+import zipfile
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -7,10 +9,13 @@ import pytest
 
 from mzkzg_transport.const import DOMAIN
 from mzkzg_transport.provider_ztm import (
+    ZTM_GDANSK_GTFS_URL,
     _deduplicate,
     _enrich_with_positions,
     _get_fleet,
+    _get_gtfs_departures,
     _get_vehicle_positions,
+    _load_gtfs,
     _parse_api_departures,
     _vehicle_type,
 )
@@ -220,6 +225,125 @@ async def test_get_fleet_caches_and_handles_errors():
     bad = _FakeSession(_FakeResponse({}, status=500))
     other = SimpleNamespace(hass=SimpleNamespace(data={DOMAIN: {}}))
     assert await _get_fleet(other, bad) == {}
+
+
+class _ArchiveResponse:
+    def __init__(self, raw, status=200):
+        self._raw = raw
+        self.status = status
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def read(self):
+        return self._raw
+
+
+class _ArchiveSession:
+    def __init__(self, raw=b"", status=200, exc=None):
+        self.raw, self.status, self.exc = raw, status, exc
+        self.calls = 0
+
+    def get(self, url, **kwargs):
+        self.calls += 1
+        if self.exc:
+            raise self.exc
+        return _ArchiveResponse(self.raw, self.status)
+
+
+class _ArchiveHass:
+    def __init__(self, base_dir, hass_data):
+        self.data = hass_data
+        self._base_dir = base_dir
+        self.config = SimpleNamespace(
+            path=lambda *parts: str(base_dir.joinpath(*parts))
+        )
+
+    async def async_add_executor_job(self, func, *args):
+        return func(*args)
+
+
+def _ztm_gtfs_zip() -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("stops.txt", "stop_id,stop_name\nS1,Rynek\n")
+        archive.writestr(
+            "routes.txt", "route_id,route_short_name,route_type\nR1,6,0\n"
+        )
+        archive.writestr(
+            "trips.txt",
+            "route_id,service_id,trip_id,trip_headsign\nR1,SVC,T1,Jelitkowo\n",
+        )
+        archive.writestr(
+            "calendar.txt",
+            "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,"
+            "start_date,end_date\nSVC,1,1,1,1,1,1,1,20260101,20271231\n",
+        )
+        archive.writestr(
+            "stop_times.txt",
+            "trip_id,stop_id,departure_time,stop_sequence\nT1,S1,23:30:00,1\n",
+        )
+    return buffer.getvalue()
+
+
+def _archive_coord(tmp_path, hass_data=None):
+    hass_data = hass_data if hass_data is not None else {DOMAIN: {}}
+    hass = _ArchiveHass(tmp_path, hass_data)
+    return SimpleNamespace(hass=hass, provider="ztm_gdansk", stop_id="S1")
+
+
+@pytest.mark.asyncio
+async def test_ztm_gtfs_archive_is_persisted_and_served_when_offline(tmp_path, monkeypatch):
+    now = datetime(2026, 12, 28, 12, 0, 0)
+    monkeypatch.setattr(
+        "mzkzg_transport.gtfsrt_parser.dt_util.now", lambda: now
+    )
+    raw = _ztm_gtfs_zip()
+    online = _ArchiveSession(raw)
+    coord = _archive_coord(tmp_path)
+
+    gtfs = await _load_gtfs(coord, online, now)
+
+    assert online.calls == 1
+    assert (tmp_path / "polish_transport_gtfs_ztm_gdansk.zip").read_bytes() == raw
+    assert "S1" in gtfs["stops"]
+    departures = await _get_gtfs_departures(coord, gtfs, "S1", now)
+    assert [(d["route"], d["realtime"]) for d in departures] == [("6", False)]
+
+    # Fresh hass.data (restart) and no network: the saved archive is reused.
+    offline_coord = _archive_coord(tmp_path)
+    for offline in (
+        _ArchiveSession(status=503),
+        _ArchiveSession(exc=RuntimeError("network down")),
+    ):
+        offline_coord.hass.data = {DOMAIN: {}}
+        restored = await _load_gtfs(offline_coord, offline, now)
+        assert restored is not None
+        assert "S1" in restored["stops"]
+        departures = await _get_gtfs_departures(offline_coord, restored, "S1", now)
+        assert [d["route"] for d in departures] == ["6"]
+
+
+@pytest.mark.asyncio
+async def test_ztm_gtfs_download_uses_configured_url(tmp_path, monkeypatch):
+    now = datetime(2026, 12, 28, 12, 0, 0)
+    monkeypatch.setattr(
+        "mzkzg_transport.gtfsrt_parser.dt_util.now", lambda: now
+    )
+    seen = []
+
+    class _RecordingSession(_ArchiveSession):
+        def get(self, url, **kwargs):
+            seen.append(url)
+            return super().get(url, **kwargs)
+
+    coord = _archive_coord(tmp_path)
+    await _load_gtfs(coord, _RecordingSession(_ztm_gtfs_zip()), now)
+
+    assert seen == [ZTM_GDANSK_GTFS_URL]
 
 
 @pytest.mark.asyncio

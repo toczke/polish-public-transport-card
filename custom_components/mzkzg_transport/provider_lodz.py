@@ -13,7 +13,7 @@ import aiohttp
 
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_FALLBACK_MIN, DEFAULT_FALLBACK_MIN, DOMAIN
+from .const import CONF_FALLBACK_MIN, DEFAULT_FALLBACK_MIN, DOMAIN, LODZ_GTFS_URL
 from .http_utils import fetch_with_retry
 from .gtfsrt_alerts import alerts_for_stop, async_get_alerts
 
@@ -22,13 +22,32 @@ LODZ_URL = "http://rozklady.lodz.pl/Home/GetTimetableReal"
 LODZ_TRIP_UPDATES = "https://otwarte.miasto.lodz.pl/wp-content/uploads/2025/06/trip_updates.bin"
 LODZ_VEHICLE_POSITIONS = "https://otwarte.miasto.lodz.pl/wp-content/uploads/2025/06/vehicle_positions.bin"
 LODZ_ALERTS = "https://otwarte.miasto.lodz.pl/wp-content/uploads/2025/06/alerts.bin"
-LODZ_GTFS_URL = "https://cdn.zbiorkom.live/gtfs/lodz.zip"
 MAX_STOP_NR = 20
 _GTFS_MAX_HOURS = 3
 
 
 def _fallback_min(coord) -> int:
     return coord._options.get(CONF_FALLBACK_MIN, DEFAULT_FALLBACK_MIN) if hasattr(coord, "_options") else DEFAULT_FALLBACK_MIN
+
+
+def _resolve_stop_id(gtfs_data: dict | None, stop_id: str) -> tuple[str, str | None]:
+    """Resolve a configured Łódź stop_id or stop_code to the internal busStopId.
+
+    Łódź GTFS has numeric ``stop_id`` values (the ``busStopId`` expected by
+    rozklady.lodz.pl) and zero-padded four-digit ``stop_code`` values shown on
+    stop signs. Older versions of the stop picker stored the ``stop_code`` in
+    the config entry; map those codes through stops.txt instead of letting the
+    API treat e.g. "0081" as numeric id 81 (a different stop).
+    """
+    if not gtfs_data:
+        return stop_id, None
+    stop_ids = gtfs_data.get("stop_ids") or set()
+    if stop_id in stop_ids:
+        resolved = stop_id
+    else:
+        resolved = (gtfs_data.get("stop_codes") or {}).get(stop_id, stop_id)
+    name = (gtfs_data.get("stop_names") or {}).get(resolved)
+    return resolved, name
 
 
 async def fetch(coord: "PolishTransportCoordinator") -> dict:
@@ -43,8 +62,18 @@ async def fetch(coord: "PolishTransportCoordinator") -> dict:
     fb_min = _fallback_min(coord)
 
     parts = str(coord.stop_id).split(":")
-    stop_id = parts[0]
+    raw_stop_id = parts[0]
     stop_nr = parts[1] if len(parts) > 1 else None
+
+    gtfs_data = None
+    try:
+        gtfs_data = await _load_gtfs(coord, session)
+    except Exception as exc:
+        _LOGGER.debug("Łódź GTFS load failed: %s", exc)
+
+    stop_id, gtfs_stop_name = _resolve_stop_id(gtfs_data, raw_stop_id)
+    if stop_id != raw_stop_id:
+        _LOGGER.debug("Łódź stop %s resolved to %s (%s)", raw_stop_id, stop_id, gtfs_stop_name)
 
     if stop_nr is not None:
         stop_nrs = [stop_nr]
@@ -67,8 +96,6 @@ async def fetch(coord: "PolishTransportCoordinator") -> dict:
         board_text, board_stop_name = result
         if board_stop_name and not stop_name:
             stop_name = board_stop_name
-        if not stop_name:
-            stop_name = board_stop_name or f"Przystanek {stop_id}"
         deps = _parse_board_xml(board_text, now, coord)
         if deps:
             all_departures_from_api = True
@@ -77,14 +104,12 @@ async def fetch(coord: "PolishTransportCoordinator") -> dict:
         all_departures.extend(deps)
 
     if not stop_name:
-        stop_name = f"Przystanek {stop_id}"
+        stop_name = gtfs_stop_name or f"Przystanek {raw_stop_id}"
 
     if not coord.stop_name:
         coord.stop_name = stop_name or f"Przystanek {coord.stop_id}"
 
-    gtfs_data = None
     try:
-        gtfs_data = await _load_gtfs(coord, session)
         delays = await _fetch_delays(session)
         if delays and gtfs_data and "stop_mapping" in gtfs_data:
             _enrich_with_delays(all_departures, delays, gtfs_data["stop_mapping"], stop_id)
@@ -97,8 +122,6 @@ async def fetch(coord: "PolishTransportCoordinator") -> dict:
     _LOGGER.debug("Łódź fallback check: %d departures (min %d)", len(all_departures), fb_min)
     if len(all_departures) < fb_min:
         try:
-            if gtfs_data is None:
-                gtfs_data = await _load_gtfs(coord, session)
             if gtfs_data and "gtfs" in gtfs_data:
                 gtfs = gtfs_data["gtfs"]
                 gtfs_stop_ids = gtfs_data.get("stop_mapping", {}).get(str(stop_id), [str(stop_id)])
@@ -290,23 +313,48 @@ async def _load_gtfs(coord, session=None) -> dict | None:
     try:
         z = zipfile.ZipFile(io.BytesIO(zip_bytes))
 
-        # Build stop mapping from stops.txt
+        # Build stop mapping from stops.txt. stop_id is the internal busStopId
+        # expected by rozklady.lodz.pl; stop_code is the zero-padded number on
+        # the stop sign, kept as an alias for older config entries.
         mapping: dict[str, list[str]] = {}
+        stop_names: dict[str, str] = {}
+        stop_ids: set[str] = set()
+        code_candidates: dict[str, set[str]] = {}
         with z.open("stops.txt") as f:
             reader = csv.DictReader(io.TextIOWrapper(f, encoding="utf-8-sig"))
             for row in reader:
-                stop_code = row.get("stop_code", "").strip()
-                stop_id = row.get("stop_id", "").strip()
-                if stop_code and stop_id:
+                stop_code = (row.get("stop_code") or "").strip()
+                stop_id = (row.get("stop_id") or "").strip()
+                if not stop_id:
+                    continue
+                stop_ids.add(stop_id)
+                stop_name = (row.get("stop_name") or "").strip()
+                if stop_name:
+                    stop_names[stop_id] = stop_name
+                mapping.setdefault(stop_id, []).append(stop_id)
+                if stop_code and stop_code != stop_id:
                     mapping.setdefault(stop_code, []).append(stop_id)
-                if stop_id:
-                    mapping.setdefault(stop_id, []).append(stop_id)
+                    code_candidates.setdefault(stop_code, set()).add(stop_id)
+
+        # Ambiguous codes are never guessed.
+        stop_codes = {
+            code: next(iter(ids))
+            for code, ids in code_candidates.items()
+            if len(ids) == 1
+        }
 
         # Parse full GTFS schedule
         from .gtfsrt_parser import _parse_gtfs_zip
         gtfs = await coord.hass.async_add_executor_job(_parse_gtfs_zip, zip_bytes)
 
-        result = {"stop_mapping": mapping, "gtfs": gtfs, "_date": today}
+        result = {
+            "stop_mapping": mapping,
+            "stop_codes": stop_codes,
+            "stop_ids": stop_ids,
+            "stop_names": stop_names,
+            "gtfs": gtfs,
+            "_date": today,
+        }
         cache.clear()
         cache.update(result)
         _LOGGER.debug("Łódź GTFS data loaded: %d stops mapped", len(mapping))

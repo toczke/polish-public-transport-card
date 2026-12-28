@@ -18,6 +18,42 @@ def test_every_gtfsrt_provider_has_a_city_config():
     assert not missing, f"providers without GTFSRT_CITIES entry: {sorted(missing)}"
 
 
+def test_every_available_city_is_a_gtfsrt_provider():
+    available = {
+        provider for provider, cfg in GTFSRT_CITIES.items() if not cfg.get("unavailable")
+    }
+    missing = available - GTFSRT_PROVIDERS
+    assert not missing, f"cities missing from GTFSRT_PROVIDERS: {sorted(missing)}"
+
+
+def test_every_offered_provider_has_a_dispatch_path():
+    from mzkzg_transport.const import (
+        PROVIDER_KRAKOW,
+        PROVIDER_LODZ,
+        PROVIDER_MZK,
+        PROVIDER_PLK,
+        PROVIDER_ZKM,
+        PROVIDER_ZTM,
+        TIME4BUS_PROVIDERS,
+    )
+
+    handled = (
+        {
+            PROVIDER_ZTM,
+            PROVIDER_MZK,
+            PROVIDER_LODZ,
+            PROVIDER_KRAKOW,
+            PROVIDER_PLK,
+            PROVIDER_ZKM,
+        }
+        | GTFSRT_PROVIDERS
+        | TIME4BUS_PROVIDERS
+        | KIEDYPRZYJEDZIE_PROVIDERS
+    )
+    unhandled = set(PROVIDER_OPTIONS) - handled
+    assert not unhandled, f"providers offered without a dispatch path: {sorted(unhandled)}"
+
+
 def test_every_city_has_a_source_or_is_marked_unavailable():
     broken = []
     for provider, cfg in GTFSRT_CITIES.items():

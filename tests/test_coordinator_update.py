@@ -211,6 +211,18 @@ async def test_provider_error_is_wrapped_in_update_failed(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_unknown_provider_is_rejected(monkeypatch):
+    monkeypatch.setattr("homeassistant.util.dt.now", lambda: FIXED_NOW)
+    monkeypatch.setattr(
+        "mzkzg_transport.coordinator.async_load_snapshot", AsyncMock(return_value=None)
+    )
+    coord = _coordinator("unknown_provider", {CONF_SLEEP_ENABLED: False})
+
+    with pytest.raises(UpdateFailed, match="Unsupported provider: unknown_provider"):
+        await coord._async_update_data()
+
+
+@pytest.mark.asyncio
 async def test_offline_only_uses_snapshot_without_calling_provider(monkeypatch):
     fetch = AsyncMock()
     monkeypatch.setattr(provider_ztm, "fetch", fetch)

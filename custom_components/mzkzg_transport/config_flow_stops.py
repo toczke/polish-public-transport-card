@@ -10,6 +10,7 @@ from .const import (
     PROVIDER_TCZEW,
     PROVIDER_LODZ,
     PROVIDER_KRAKOW,
+    LODZ_GTFS_URL,
     GTFSRT_PROVIDERS,
     KIEDYPRZYJEDZIE_PROVIDERS,
     KIEDYPRZYJEDZIE_BASE_URLS,
@@ -71,9 +72,11 @@ async def _load_stops(self, provider: str) -> list[dict]:
             return await _load_krakow_stops(self)
 
         if provider == PROVIDER_LODZ:
-            return await _load_gtfs_stops(self, 
-                "https://cdn.zbiorkom.live/gtfs/lodz.zip",
-                id_column="stop_code",
+            return await _load_gtfs_stops(
+                self,
+                LODZ_GTFS_URL,
+                id_column="stop_id",
+                label_column="stop_code",
             )
 
         if provider in GTFSRT_PROVIDERS:
@@ -509,8 +512,18 @@ async def _load_krakow_stops(self) -> list[dict]:
         return []
 
 
-async def _load_gtfs_stops(self, gtfs_url: str, id_column: str = "stop_id") -> list[dict]:
-    """Download a GTFS zip and parse stops.txt."""
+async def _load_gtfs_stops(
+    self,
+    gtfs_url: str,
+    id_column: str = "stop_id",
+    label_column: str | None = None,
+) -> list[dict]:
+    """Download a GTFS zip and parse stops.txt.
+
+    ``label_column`` optionally appends another stops.txt column (for example
+    the stop_code shown on stop signs) to the displayed name while ``id`` stays
+    the value of ``id_column``.
+    """
     import csv
     import tempfile
     import zipfile
@@ -549,11 +562,20 @@ async def _load_gtfs_stops(self, gtfs_url: str, id_column: str = "stop_id") -> l
                         header = next(reader)
                         id_idx = header.index(id_column)
                         name_idx = header.index("stop_name")
+                        label_idx = (
+                            header.index(label_column)
+                            if label_column and label_column in header
+                            else -1
+                        )
                         stops_by_id = {}
                         for parts in reader:
                             if len(parts) > max(id_idx, name_idx):
                                 sid = parts[id_idx]
                                 name = parts[name_idx]
+                                if label_idx >= 0 and len(parts) > label_idx:
+                                    label = parts[label_idx].strip()
+                                    if label and label != sid:
+                                        name = f"{name} ({label})"
                                 if sid and name:
                                     stops_by_id.setdefault(sid, {"id": sid, "name": name})
 

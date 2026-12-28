@@ -16,6 +16,22 @@
   Warszawa departures show no wheelchair icon and `only_low_floor` hides them.
 
 ### Fixed
+- **ZTM Gdańsk offline timetable** - the Gdańsk GTFS archive is now persisted in
+  the configuration directory instead of living only in memory, and is reused
+  when the API or GTFS source is unreachable. Scheduled departures therefore
+  survive an offline restart (#18).
+- **Missing GTFS-RT city dispatch** - MKS Mielec, MZK Oświęcim, ZDMiKP Bydgoszcz,
+  KM Kołobrzeg, MZK Ostrołęka and MPK Radomsko were selectable in the config flow
+  but missing from `GTFSRT_PROVIDERS`, so their stops were sent to ZKM Gdynia and
+  returned no departures. They are now registered, unknown providers fail with an
+  explicit error, and catalogue tests check both directions of the mapping.
+- **MPK Łódź GTFS download and stop IDs** - the CDN GTFS URL returned 403/404, so
+  the Łódź schedule fallback and stop list did not load. The provider now uses the
+  working `otwarte.miasto.lodz.pl` archive. The stop picker also stored the GTFS
+  `stop_code` (for example `0081`) while rozklady.lodz.pl expects the internal
+  numeric `stop_id` (`2`), which could show departures for a different stop; new
+  entries store `stop_id`, and existing entries with a `stop_code` are resolved
+  through the downloaded stops.txt with leading zeros preserved.
 - **ZTM Poznań showing only tomorrow's departures** - ZTM publishes a new timetable
   through its "latest" GTFS URL days before it starts (on 2026-12-09 it covered only
   2026-12-10..20), so every trip for today was filtered out. The provider now picks

@@ -213,20 +213,20 @@ def _deduplicate(departures: list) -> list:
 
 
 async def _load_gtfs(coord, session, now) -> dict | None:
-    """Load Gdańsk GTFS data (cached daily in hass.data)."""
+    """Load Gdańsk GTFS data (cached daily in hass.data, archive kept on disk).
+
+    The downloaded archive is persisted so a restart without internet access can
+    still serve the static timetable (issue #18).
+    """
     cache = coord.hass.data[DOMAIN].setdefault("_ztm_gtfs_cache", {})
     today = now.strftime("%Y%m%d")
     if cache.get(today):
         return cache[today]
 
+    data = await _download_gtfs(coord, session)
+    if not data:
+        return None
     try:
-        async with session.get(
-            ZTM_GDANSK_GTFS_URL, timeout=aiohttp.ClientTimeout(total=60)
-        ) as resp:
-            if resp.status != 200:
-                return None
-            data = await resp.read()
-
         from .gtfsrt_parser import _parse_gtfs_zip
         gtfs = await coord.hass.async_add_executor_job(_parse_gtfs_zip, data)
         cache[today] = gtfs
@@ -239,6 +239,42 @@ async def _load_gtfs(coord, session, now) -> dict | None:
     except Exception as exc:
         _LOGGER.debug("ZTM GTFS load failed: %s", exc)
         return None
+
+
+async def _download_gtfs(coord, session) -> bytes | None:
+    """Download the Gdańsk GTFS archive, falling back to the saved copy."""
+    archive_path = coord.hass.config.path("polish_transport_gtfs_ztm_gdansk.zip")
+
+    def _load_saved():
+        try:
+            with open(archive_path, "rb") as archive:
+                return archive.read()
+        except OSError:
+            return None
+
+    def _save(data):
+        try:
+            with open(archive_path, "wb") as archive:
+                archive.write(data)
+        except OSError as exc:
+            _LOGGER.debug("ZTM GTFS archive could not be saved: %s", exc)
+
+    try:
+        async with session.get(
+            ZTM_GDANSK_GTFS_URL, timeout=aiohttp.ClientTimeout(total=60)
+        ) as resp:
+            if resp.status == 200:
+                data = await resp.read()
+                if data:
+                    await coord.hass.async_add_executor_job(_save, data)
+                    return data
+    except Exception as exc:
+        _LOGGER.debug("ZTM GTFS download failed: %s", exc)
+
+    data = await coord.hass.async_add_executor_job(_load_saved)
+    if data:
+        _LOGGER.debug("ZTM GTFS: using saved archive after download failure")
+    return data
 
 
 async def _get_gtfs_departures(coord, gtfs: dict, stop_id: str, now) -> list:

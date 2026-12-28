@@ -1,5 +1,7 @@
 """GTFS-RT city configuration mappings."""
 
+from .const import LODZ_GTFS_URL
+
 # GTFS-RT city configs: static GTFS zip + realtime TripUpdates URL
 GTFSRT_CITIES = {
     "gtfsrt_poznan": {
@@ -305,7 +307,7 @@ GTFSRT_CITIES = {
         "status_note": "operator port 5443 is blocked from GitHub Actions; verified locally",
     },
     "mpk_lodz": {
-        "gtfs_url": "https://otwarte.miasto.lodz.pl/wp-content/uploads/2025/06/GTFS.zip",
+        "gtfs_url": LODZ_GTFS_URL,
         "rt_url": "https://otwarte.miasto.lodz.pl/wp-content/uploads/2025/06/trip_updates.bin",
         "alerts_url": "https://otwarte.miasto.lodz.pl/wp-content/uploads/2025/06/alerts.bin",
         "positions_url": "https://otwarte.miasto.lodz.pl/wp-content/uploads/2025/06/vehicle_positions.bin",
